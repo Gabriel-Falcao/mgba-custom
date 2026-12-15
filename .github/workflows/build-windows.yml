@@ -31,6 +31,8 @@ jobs:
           cmake -B build -G Ninja
           -DCMAKE_BUILD_TYPE=Release
           -DCMAKE_INSTALL_PREFIX="$PWD/dist"
+          -DBUILD_STATIC=ON
+          -DBUILD_SHARED=OFF
           -DUSE_FFMPEG=OFF
           -DUSE_DISCORD_RPC=OFF
           -DBUILD_SDL=OFF
