@@ -44,21 +44,19 @@ jobs:
       - name: Package
         run: |
           cmake --install build
-          # Qt libraries and plugins
+          # Qt libraries and plugins (includes the TLS plugin used for HTTPS)
           WDQ=$(command -v windeployqt6 || command -v windeployqt-qt6 || command -v windeployqt)
           "$WDQ" --release --no-translations --compiler-runtime dist/mGBA.exe
-          # TLS backends are needed to download covers over HTTPS
-          if [ -d "$MSYSTEM_PREFIX/share/qt6/plugins/tls" ]; then
-            mkdir -p dist/tls && cp -n "$MSYSTEM_PREFIX"/share/qt6/plugins/tls/*.dll dist/tls/
-          fi
           # Every other DLL the program and the plugins depend on
           for pass in 1 2 3; do
-            find dist -name '*.exe' -o -name '*.dll' | while read -r f; do
-              ldd "$f" | grep -i "$MSYSTEM_PREFIX/bin" | awk '{print $3}' | while read -r d; do
-                cp -n "$d" dist/ 2>/dev/null || true
+            for f in $(find dist -name '*.exe' -o -name '*.dll'); do
+              for d in $(ldd "$f" 2>/dev/null | awk '{print $3}' | grep -i "^$MSYSTEM_PREFIX/bin/" || true); do
+                [ -f "dist/$(basename "$d")" ] || cp "$d" dist/
               done
             done
           done
+          # files only needed by developers
+          rm -rf dist/include dist/*.dll.a
           ls dist
 
       - uses: actions/upload-artifact@v4
