@@ -1,1 +1,67 @@
+name: Windows
 
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: git zip
+          pacboy: >-
+            toolchain:p cmake:p ninja:p pkgconf:p
+            qt6-base:p qt6-multimedia:p qt6-tools:p qt6-translations:p
+            SDL2:p libepoxy:p libpng:p zlib:p libzip:p sqlite3:p lua:p libelf:p json-c:p
+
+      - name: Configure
+        run: >
+          cmake -B build -G Ninja
+          -DCMAKE_BUILD_TYPE=Release
+          -DCMAKE_INSTALL_PREFIX="$PWD/dist"
+          -DUSE_FFMPEG=OFF
+          -DUSE_DISCORD_RPC=OFF
+          -DBUILD_SDL=OFF
+          -DBUILD_TEST=OFF
+          -DBUILD_SUITE=OFF
+          -DBUILD_CINEMA=OFF
+
+      - name: Build
+        run: cmake --build build -j4
+
+      - name: Package
+        run: |
+          cmake --install build
+          # Qt libraries and plugins
+          WDQ=$(command -v windeployqt6 || command -v windeployqt-qt6 || command -v windeployqt)
+          "$WDQ" --release --no-translations --compiler-runtime dist/mGBA.exe
+          # TLS backends are needed to download covers over HTTPS
+          if [ -d "$MSYSTEM_PREFIX/share/qt6/plugins/tls" ]; then
+            mkdir -p dist/tls && cp -n "$MSYSTEM_PREFIX"/share/qt6/plugins/tls/*.dll dist/tls/
+          fi
+          # Every other DLL the program and the plugins depend on
+          for pass in 1 2 3; do
+            find dist -name '*.exe' -o -name '*.dll' | while read -r f; do
+              ldd "$f" | grep -i "$MSYSTEM_PREFIX/bin" | awk '{print $3}' | while read -r d; do
+                cp -n "$d" dist/ 2>/dev/null || true
+              done
+            done
+          done
+          ls dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mGBA-Custom-windows-x86_64
+          path: dist
