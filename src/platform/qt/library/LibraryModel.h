@@ -21,6 +21,19 @@ class LibraryModelTest;
 
 namespace QGBA {
 
+// Optional source of extra per-game data (cover art, user edits).
+// Kept abstract so the model does not depend on the art/network code.
+class LibraryMetadataProvider {
+public:
+	virtual ~LibraryMetadataProvider() = default;
+	virtual QString title(const LibraryEntry& entry, bool showFilename) const = 0;
+	virtual QString publisher(const LibraryEntry& entry) const = 0;
+	virtual QString region(const LibraryEntry& entry) const = 0;
+	virtual QIcon icon(const LibraryEntry& entry) const = 0;
+	virtual QPixmap cover(const LibraryEntry& entry) const = 0;
+	virtual bool edited(const LibraryEntry& entry) const = 0;
+};
+
 class LibraryModel final : public QAbstractItemModel {
 Q_OBJECT
 
@@ -31,11 +44,16 @@ public:
 		COL_PLATFORM = 2,
 		COL_SIZE = 3,
 		COL_CRC32 = 4,
-		MAX_COLUMN = 4,
+		COL_PUBLISHER = 5,
+		COL_REGION = 6,
+		MAX_COLUMN = 6,
 	};
 
 	enum ItemDataRole {
 		FullPathRole = Qt::UserRole + 1,
+		CoverRole,       // QPixmap: cover art (or placeholder)
+		SubtitleRole,    // QString: "GBA · USA" style line for the grid
+		IsGameRole,      // bool: false for folder rows in tree mode
 	};
 
 	explicit LibraryModel(QObject* parent = nullptr);
@@ -61,6 +79,12 @@ public:
 	QVariant headerData(int section, Qt::Orientation orientation, int role = Qt::DisplayRole) const override;
 
 	LibraryEntry entry(const QString& game) const;
+	QList<LibraryEntry> allEntries() const;
+
+	void setMetadataProvider(const LibraryMetadataProvider* provider);
+	// Tell the views that the art or edited data of a game changed.
+	void notifyEntryChanged(const QString& fullpath);
+	void notifyAllChanged();
 
 private:
 	friend class ::LibraryModelTest;
@@ -78,6 +102,7 @@ private:
 
 	bool m_treeMode;
 	bool m_showFilename;
+	const LibraryMetadataProvider* m_provider = nullptr;
 
 	std::vector<std::unique_ptr<LibraryEntry>> m_games;
 	QStringList m_pathOrder;

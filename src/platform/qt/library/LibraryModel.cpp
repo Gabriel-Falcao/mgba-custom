@@ -363,6 +363,9 @@ QVariant LibraryModel::data(const QModelIndex& index, int role) const {
 		case Qt::EditRole:
 		case Qt::TextAlignmentRole:
 		case FullPathRole:
+		case CoverRole:
+		case SubtitleRole:
+		case IsGameRole:
 			break;
 		case Qt::ToolTipRole:
 			if (index.column() > COL_LOCATION) {
@@ -389,6 +392,12 @@ QVariant LibraryModel::data(const QModelIndex& index, int role) const {
 	const LibraryEntry* entry = nullptr;
 	if (m_treeMode) {
 		if (!index.parent().isValid()) {
+			if (role == IsGameRole) {
+				return false;
+			}
+			if (role == CoverRole || role == SubtitleRole) {
+				return QVariant();
+			}
 			return folderData(index, role);
 		}
 		QString path = m_pathOrder[index.parent().row()];
@@ -401,16 +410,53 @@ QVariant LibraryModel::data(const QModelIndex& index, int role) const {
 		if (role == FullPathRole) {
 			return entry->fullpath;
 		}
+		if (role == IsGameRole) {
+			return true;
+		}
+		if (role == CoverRole) {
+			if (m_provider) {
+				return m_provider->cover(*entry);
+			}
+			return platformIcons.value(entry->displayPlatform()).pixmap(128, 128);
+		}
+		if (role == SubtitleRole) {
+			QString sub = entry->displayPlatform();
+			if (m_provider) {
+				QString region = m_provider->region(*entry);
+				if (!region.isEmpty()) {
+					sub += QStringLiteral(" \u00B7 ") + region;
+				}
+			}
+			return sub;
+		}
 		switch (index.column()) {
 		case COL_NAME:
 			if (role == Qt::DecorationRole) {
+				if (m_provider) {
+					return m_provider->icon(*entry);
+				}
 				return platformIcons.value(entry->displayPlatform(), qApp->style()->standardIcon(QStyle::SP_FileIcon));
 			}
+			if (role == Qt::ToolTipRole) {
+				QString tip = m_provider ? m_provider->title(*entry, false) : entry->displayTitle(false);
+				tip += QStringLiteral("\n") + entry->filename;
+				if (m_provider && m_provider->edited(*entry)) {
+					tip += QApplication::translate("LibraryTree", "\n(info edited)", nullptr);
+				}
+				return tip;
+			}
+			if (m_provider) {
+				return m_provider->title(*entry, m_showFilename);
+			}
 			return entry->displayTitle(m_showFilename);
+		case COL_PUBLISHER:
+			return m_provider ? m_provider->publisher(*entry) : QString();
+		case COL_REGION:
+			return m_provider ? m_provider->region(*entry) : QString();
 		case COL_LOCATION:
 			return QDir::toNativeSeparators(entry->base);
 		case COL_PLATFORM:
-			return nicePlatformFormat(entry->platform);
+			return entry->displayPlatform();
 		case COL_SIZE:
 			return (role == Qt::DisplayRole) ? QVariant(niceSizeFormat(entry->filesize)) : QVariant(int(entry->filesize));
 		case COL_CRC32:
@@ -434,6 +480,10 @@ QVariant LibraryModel::headerData(int section, Qt::Orientation orientation, int 
 			return QApplication::translate("LibraryTree", "Size", nullptr);
 		case COL_CRC32:
 			return QApplication::translate("LibraryTree", "CRC32", nullptr);
+		case COL_PUBLISHER:
+			return QApplication::translate("LibraryTree", "Publisher", nullptr);
+		case COL_REGION:
+			return QApplication::translate("LibraryTree", "Region", nullptr);
 		};
 	}
 	return QVariant();
@@ -471,4 +521,40 @@ LibraryEntry LibraryModel::entry(const QString& game) const {
 		return {};
 	}
 	return *m_games[pos];
+}
+
+QList<LibraryEntry> LibraryModel::allEntries() const {
+	QList<LibraryEntry> list;
+	for (const auto& game : m_games) {
+		list.append(*game);
+	}
+	return list;
+}
+
+void LibraryModel::setMetadataProvider(const LibraryMetadataProvider* provider) {
+	m_provider = provider;
+	notifyAllChanged();
+}
+
+void LibraryModel::notifyEntryChanged(const QString& fullpath) {
+	QModelIndex first = index(fullpath);
+	if (!first.isValid()) {
+		return;
+	}
+	QModelIndex last = first.sibling(first.row(), MAX_COLUMN);
+	emit dataChanged(first, last);
+}
+
+void LibraryModel::notifyAllChanged() {
+	if (m_treeMode) {
+		for (int i = 0; i < m_pathOrder.size(); ++i) {
+			QModelIndex parent = index(i, 0, QModelIndex());
+			int rows = rowCount(parent);
+			if (rows) {
+				emit dataChanged(index(0, 0, parent), index(rows - 1, MAX_COLUMN, parent));
+			}
+		}
+	} else if (!m_games.empty()) {
+		emit dataChanged(index(0, 0, QModelIndex()), index(m_games.size() - 1, MAX_COLUMN, QModelIndex()));
+	}
 }

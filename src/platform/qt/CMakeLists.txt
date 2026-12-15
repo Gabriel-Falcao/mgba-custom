@@ -284,6 +284,7 @@ endif()
 if(USE_SQLITE3)
 	list(APPEND SOURCE_FILES
 		ArchiveInspector.cpp
+		library/LibraryArt.cpp
 		library/LibraryController.cpp
 		library/LibraryEntry.cpp
 		library/LibraryModel.cpp)
